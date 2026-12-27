@@ -1,83 +1,161 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>2인 과일 터치</title>
+<title>2인 모션 게임</title>
 <style>
 html,body{margin:0;height:100%;background:#14213d;color:#fff;font-family:system-ui,sans-serif}
 canvas{width:100%;height:100%;object-fit:contain}
-#ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));text-align:center}
-button{font:800 1.1rem system-ui;background:#ff4f79;color:#fff;border:0;border-radius:99px;padding:12px 32px}
-p{margin:6px;text-shadow:0 1px 4px #000}
+#ui{position:fixed;inset:0;overflow:auto;background:#14213d;text-align:center;padding:12px}
+.g{display:grid;gap:8px;max-width:640px;margin:auto}
+button{font:700 1rem system-ui;background:#26365f;color:#fff;border:0;border-radius:14px;padding:10px}
+canvas.a{width:100%;height:auto}
 </style></head><body>
-<canvas id="c" width="960" height="540"></canvas>
-<div id="ui"><p id="m">휴대폰을 가로로 세우고 2~3m 뒤에 나란히 서세요</p><button id="b">게임 시작</button></div>
+<canvas id="c" width="960" height="540"></canvas><div id="ui"></div>
 <script type="module">
-const c=document.getElementById('c'),x=c.getContext('2d'),m=document.getElementById('m'),b=document.getElementById('b');
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ui=$('ui');
 const v=document.createElement('video');v.muted=true;v.playsInline=true;
 const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-let pose,items=[],score=[0,0],end=0,last=0,next=[0,0];
-b.onclick=async()=>{
-  b.hidden=true;
+// 이름, 피부, 머리색, 옷색, 긴머리
+const CH=[['민준','#f2c29b','#222','#e63946',0],['서준','#e0a878','#5a3418','#1d8cf8',0],['도윤','#f6d0b1','#d98c1f','#2a9d55',0],['지호','#b97a50','#111','#f4a300',0],['하준','#f2c29b','#3457d5','#7b2cbf',0],
+['서연','#f6d0b1','#222','#ff4f9a',1],['지우','#f2c29b','#7a3e1d','#00b4a6',1],['하은','#e0a878','#111','#ff7b00',1],['수아','#f6d0b1','#e0a321','#8e5cf7',1],['아린','#b97a50','#c0264b','#43aa8b',1]];
+const GAMES=['🍎 과일 터치','⚽ 골키퍼','🥊 복싱','🤸 점프·스쿼트','🏃 달리기·허들','🕺 포즈 따라하기'];
+let game=0,pick=[0,5],pose,P=[],S,last=0;
+
+function circle(g,X,Y,r,f){g.fillStyle=f;g.beginPath();g.arc(X,Y,r,0,7);g.fill();}
+function head(g,i,X,Y,r){
+  const [,skin,hair,,long]=CH[i];
+  if(long){g.fillStyle=hair;g.fillRect(X-r*1.15,Y-r*.2,r*2.3,r*1.5);}
+  circle(g,X,Y-r*.12,r*1.15,hair);circle(g,X,Y+r*.1,r,skin);
+  circle(g,X-r*.35,Y,r*.12,'#222');circle(g,X+r*.35,Y,r*.12,'#222');
+  g.strokeStyle='#a33';g.lineWidth=r*.1;g.beginPath();g.arc(X,Y+r*.35,r*.3,.3,2.8);g.stroke();
+}
+function menu(){
+  ui.hidden=false;
+  ui.innerHTML='<h2>게임을 고르세요</h2><div class="g" style="grid-template-columns:1fr 1fr">'+GAMES.map((n,i)=>`<button data-i="${i}">${n}</button>`).join('')+'</div>';
+  ui.querySelectorAll('button').forEach(b=>b.onclick=()=>{game=+b.dataset.i;chars(0);});
+}
+function chars(who){
+  ui.innerHTML=`<h2>${who+1}P 캐릭터 선택</h2><div class="g" style="grid-template-columns:repeat(5,1fr)">`+CH.map((h,i)=>`<button data-i="${i}"><canvas class="a" width="80" height="80"></canvas>${h[0]}</button>`).join('')+'</div>';
+  ui.querySelectorAll('button').forEach((b,i)=>{
+    const g=b.firstChild.getContext('2d');g.fillStyle=CH[i][3];g.fillRect(15,60,50,20);head(g,i,40,36,25);
+    b.onclick=()=>{pick[who]=i;who?start():chars(1);};
+  });
+}
+async function start(){
+  ui.innerHTML='<h2>준비 중… 처음엔 조금 걸려요</h2><p>가로로 세우고 2~3m 뒤에 머리부터 무릎까지 보이게 서세요</p>';
   try{
-    if(!v.srcObject){
-      m.textContent='카메라 켜는 중…';
-      v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
-      await v.play();
-    }
+    if(!v.srcObject){v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}}});await v.play();}
     if(!pose){
-      m.textContent='동작 인식 준비 중… (처음엔 조금 걸려요)';
       const {FilesetResolver,PoseLandmarker}=await import(CDN+'/vision_bundle.mjs');
-      const files=await FilesetResolver.forVisionTasks(CDN+'/wasm');
-      pose=await PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'VIDEO',numPoses:2});
+      pose=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'VIDEO',numPoses:2});
     }
-  }catch(e){m.textContent='시작하지 못했어요. 카메라 허용과 인터넷 연결을 확인해 주세요. ('+e.name+')';b.hidden=false;return;}
-  m.textContent='';items=[];score=[0,0];next=[0,0];end=performance.now()+48000;
-  requestAnimationFrame(loop);
-};
+  }catch(e){ui.innerHTML='<h2>시작 실패: 카메라 허용과 인터넷을 확인하세요</h2><button id="r">처음으로</button>';$('r').onclick=menu;return;}
+  const now=performance.now();
+  S={score:[0,0],items:[],next:[now+6000,now+6000],begin:now+5000,end:now+50000,dist:[0,0],side:[0,0],hop:[0,0],target:[0,0],turn:0};
+  P=[{},{}];ui.hidden=true;last=now;requestAnimationFrame(loop);
+}
+function read(now){
+  const vw=v.videoWidth,vh=v.videoHeight,k=Math.min(960/vw,540/vh),w=vw*k,h=vh*k;
+  const seen=[0,0];
+  for(const l of pose.detectForVideo(v,now).landmarks){
+    const q=l.map(p=>({x:960-((960-w)/2+p.x*w),y:(540-h)/2+p.y*h,ok:(p.visibility??1)>.5}));
+    const n=(q[11].x+q[12].x)/2<480?0:1,o=P[n];seen[n]=1;
+    const sh=(q[11].y+q[12].y)/2,hip=(q[23].y+q[24].y)/2,T=Math.max(40,hip-sh);
+    const hands=[q[15],q[16]].map((p,j)=>({...p,speed:o.q?Math.hypot(p.x-o.hands[j].x,p.y-o.hands[j].y):0}));
+    if(now<S.begin||!o.base)o.base={hip,head:q[0].y,T};
+    Object.assign(o,{q,hands,T,jump:o.base.hip-hip>o.base.T*.18,duck:q[0].y-o.base.head>o.base.T*.3});
+  }
+  P.forEach((o,n)=>o.on=!!seen[n]);
+}
+function avatar(o,n){
+  const q=o.q,i=pick[n],[,skin,,shirt]=CH[i];x.lineCap='round';
+  const line=(a,b,col,w)=>{if(!q[a].ok||!q[b].ok)return;x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(q[a].x,q[a].y);x.lineTo(q[b].x,q[b].y);x.stroke();};
+  const w=o.T*.22;
+  [[23,25],[25,27],[24,26],[26,28]].forEach(([a,b])=>line(a,b,'#33415c',w*1.2));
+  x.fillStyle=shirt;x.strokeStyle=shirt;x.lineWidth=w;x.lineJoin='round';x.beginPath();
+  [11,12,24,23].forEach(j=>x.lineTo(q[j].x,q[j].y));x.closePath();x.fill();x.stroke();
+  [[11,13],[12,14]].forEach(([a,b])=>line(a,b,shirt,w));
+  [[13,15],[14,16]].forEach(([a,b])=>line(a,b,skin,w*.8));
+  head(x,i,q[0].x,q[0].y,o.T*.32);
+  o.hands.forEach(h=>h.ok&&circle(x,h.x,h.y,game==2?30:18,game==2?'#d00':skin));
+}
+const text=(t,X,Y,s=34)=>{x.font=`900 ${s}px system-ui`;x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(t,X,Y);};
+const near=(o,X,Y,r,fast)=>o.hands.some(h=>h.ok&&(!fast||h.speed>18)&&Math.hypot(h.x-X,h.y-Y)<r);
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const POSES=[[-90,-90,'만세'],[0,0,'양팔 벌리기'],[-90,0,'◀ 위 · ▶ 옆'],[0,-90,'◀ 옆 · ▶ 위'],[90,-90,'◀ 아래 · ▶ 위'],[-45,-45,'V자']];
+function arm(q,a,b){const out=q[a].x<(q[11].x+q[12].x)/2?-1:1;return Math.atan2(q[b].y-q[a].y,(q[b].x-q[a].x)*out)*180/Math.PI;}
+
+function play(now,dt){
+  if(game==5){
+    if(now>S.next[0]){
+      if(S.turn)P.forEach((o,n)=>{
+        if(!o.on)return;
+        const t=POSES[S.target[0]];
+        const ok=[[11,15],[12,16]].every(([a,b])=>o.q[b].ok&&Math.abs(arm(o.q,a,b)-t[o.q[a].x<o.q[a==11?12:11].x?0:1])<35);
+        if(ok)S.score[n]++;
+      });
+      S.turn=1;S.target[0]=(S.target[0]+1+(Math.random()*5|0))%6;S.next[0]=now+4000;
+    }
+    if(S.turn)text(POSES[S.target[0]][2]+'  '+Math.ceil((S.next[0]-now)/1000),480,100,48);
+    return;
+  }
+  P.forEach((o,n)=>{
+    const mid=240+n*480;
+    if(!o.on)return text((n+1)+'P 화면 안으로!',mid,270,28);
+    if(game==4){
+      const k=o.q[25],l=o.q[26];
+      const d=(k.y-l.y)/o.T,side=d>.12?1:d<-.12?-1:0,hurdle=S.dist[n]%10==9&&S.hop[n]!=S.dist[n];
+      if(hurdle){text('점프!',mid,160,60);if(o.jump){S.hop[n]=S.dist[n];S.dist[n]++;}}
+      else if(k.ok&&l.ok&&side&&side!=S.side[n]){S.side[n]=side;S.dist[n]++;}
+      S.score[n]=S.dist[n];
+      x.fillStyle='#fff6';x.fillRect(n*480+40,500,400,12);text(CH[pick[n]][0]+' 🏃',n*480+40+S.dist[n]*10,480);
+      if(S.dist[n]>=40)S.end=now;
+      return;
+    }
+    if(now>S.next[n]){
+      S.next[n]=now+(game==0?800:2200);
+      const bad=Math.random()<(game==0?.2:game==2?.3:.5);
+      const X=game==0?n*480+rnd(60,420):game==2?o.q[0].x+(Math.random()<.5?-1:1)*o.T*rnd(.8,1.1):mid+rnd(-170,170);
+      S.items.push({n,bad,x:X,y:game==0?-30:game==2?o.q[0].y+rnd(0,o.T*.5):rnd(100,380),t:0,e:bad?'💣':'🍎🍊🍉🍇'.match(/./gu)[Math.random()*4|0]});
+    }
+  });
+  S.items=S.items.filter(f=>{
+    const o=P[f.n],mid=240+f.n*480,add=d=>{S.score[f.n]=Math.max(0,S.score[f.n]+d);return false;};
+    f.t+=dt;
+    if(!o.on)return false;
+    if(game==0){
+      f.y+=170*dt;text(f.e,f.x,f.y,58);
+      return near(o,f.x,f.y,55)?add(f.bad?-3:1):f.y<570;
+    }
+    if(game==1){
+      text('⚽',f.x,f.y,30+f.t*50);
+      return f.t<1.8?true:add(near(o,f.x,f.y,85)?1:0);
+    }
+    if(game==2){
+      if(f.bad){text('⚠️ 숙여!',mid,120,30+f.t*20);return f.t<1.5?true:add(o.duck?1:-2);}
+      text('🎯',f.x,f.y,66);
+      return near(o,f.x,f.y,60,true)?add(1):f.t<2;
+    }
+    text(f.bad?'⬇️ 앉아!':'⬆️ 점프!',mid,80+f.t*100,48);
+    if(f.t>1&&(f.bad?o.duck:o.jump))return add(1);
+    return f.t<2.2;
+  });
+}
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
-  const vw=v.videoWidth,vh=v.videoHeight,k=Math.min(960/vw,540/vh),w=vw*k,h=vh*k,ox=(960-w)/2,oy=(540-h)/2;
-  x.clearRect(0,0,960,540);
-  x.save();x.translate(960,0);x.scale(-1,1);x.drawImage(v,ox,oy,w,h);x.restore();
-  const hands=[];
-  for(const p of pose.detectForVideo(v,now).landmarks){
-    for(const i of [15,16]){
-      if((p[i].visibility??1)<.5)continue;
-      const hx=960-(ox+p[i].x*w),hy=oy+p[i].y*h;
-      const who=(1-(p[11].x+p[12].x)/2)<.5?0:1;
-      hands.push({x:hx,y:hy,who});
-      x.fillStyle=who?'#4fd1ff':'#ffd23f';x.beginPath();x.arc(hx,hy,22,0,7);x.fill();
-    }
-  }
-  const left=(end-now)/1000;
-  x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';
-  x.fillRect(479,0,2,540);
-  if(left>45){x.font='900 140px system-ui';x.fillText(Math.ceil(left-45),480,270);}
-  else{
-    for(const s of [0,1]){
-      if(now>next[s]){
-        next[s]=now+700+Math.random()*500;
-        const bomb=Math.random()<.18;
-        items.push({s,x:s*480+70+Math.random()*340,y:-40,vy:130+Math.random()*90,bomb,e:bomb?'💣':['🍎','🍊','🍉','🍇','🍌'][Math.random()*5|0]});
-      }
-    }
-    items=items.filter(f=>{
-      f.y+=f.vy*dt;
-      if(hands.some(q=>q.who===f.s&&Math.hypot(q.x-f.x,q.y-f.y)<60)){
-        score[f.s]=Math.max(0,score[f.s]+(f.bomb?-3:1));
-        return false;
-      }
-      x.font='64px system-ui';x.fillText(f.e,f.x,f.y);
-      return f.y<580;
-    });
-  }
-  x.font='900 34px system-ui';x.fillStyle='#fff';
-  x.fillText('1P '+score[0],120,34);x.fillText('2P '+score[1],840,34);
-  x.fillText(Math.ceil(Math.max(0,Math.min(45,left)))+'초',480,34);
-  if(left<=0){
-    m.textContent=score[0]===score[1]?'무승부!':(score[0]>score[1]?'1P':'2P')+' 승리!';
-    b.textContent='다시 하기';b.hidden=false;return;
-  }
-  requestAnimationFrame(loop);
+  read(now);
+  x.fillStyle='#7ec8f2';x.fillRect(0,0,960,540);x.fillStyle='#6ab04c';x.fillRect(0,440,960,100);
+  x.fillStyle='#fff8';x.fillRect(479,0,2,540);
+  P.forEach((o,n)=>o.on&&avatar(o,n));
+  x.save();x.translate(560,540);x.scale(-1,1);x.drawImage(v,0,-90,160,90);x.restore();
+  if(now<S.begin)text(Math.ceil((S.begin-now)/1000)+' · 똑바로 서세요',480,200,60);else play(now,dt);
+  S.score.forEach((s,n)=>text(`${n+1}P ${CH[pick[n]][0]} ${s}`,150+n*660,30,28));
+  text(Math.ceil(Math.max(0,Math.min(45,(S.end-now)/1000)))+'초',480,30);
+  if(now<S.end)return requestAnimationFrame(loop);
+  const [a,b]=S.score;
+  ui.hidden=false;
+  ui.innerHTML=`<h1>${a==b?'무승부!':(a>b?'1P':'2P')+' 승리! 🏆'}</h1><h2>${a} : ${b}</h2><button id="r">다시 하기</button> <button id="h">게임 고르기</button>`;
+  $('r').onclick=start;$('h').onclick=menu;
 }
+menu();
 </script></body></html>
