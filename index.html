@@ -40,7 +40,7 @@ let hover,since,pt,seenAt=0;
 function point(now){
   requestAnimationFrame(point);
   if(ui.hidden||!pose||!v.videoWidth){cur.style.display='none';hover=null;return;}
-  const l=pose.detectForVideo(v,now).landmarks[0];
+  const l=detect().landmarks[0];
   const h=l&&[l[15],l[16]].filter(p=>(p.visibility??1)>.5&&p.y<(l[23].y+l[24].y)/2).sort((a,b)=>a.y-b.y)[0];
   if(!h){if(now-seenAt>400){cur.style.display='none';hover=null;pt=null;}return;}
   seenAt=now;
@@ -54,15 +54,22 @@ function point(now){
   if(k>=1){const t=hover;hover=null;since=now;t.click();}
 }
 v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);
+let ts=0;const detect=()=>pose.detectForVideo(v,ts=Math.max(ts+1,performance.now()));
+async function camera(){
+  v.srcObject?.getTracks().forEach(t=>t.stop());
+  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}}});
+  await v.play();
+}
+v.addEventListener('pause',()=>setTimeout(()=>v.play().catch(()=>{}),100));
 async function init(){
-  if(!v.srcObject){v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}}});await v.play();}
+  if(!v.srcObject)await camera();
   if(!pose){
     const {FilesetResolver,PoseLandmarker}=await import(CDN+'/vision_bundle.mjs');
     pose=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'VIDEO',numPoses:2});
   }
 }
 function intro(){
-  ui.innerHTML='<h1>🏟️ 신나는 운동회</h1><button id="go" style="font-size:1.5rem;padding:20px 40px">카메라 켜고 시작</button><p>손을 들어 버튼 위에 3초 머물면 선택돼요</p>';
+  ui.innerHTML='<h1>🏟️ 신나는 운동회</h1><small>버전 11</small><br><button id="go" style="font-size:1.5rem;padding:20px 40px">카메라 켜고 시작</button><p>손을 들어 버튼 위에 3초 머물면 선택돼요</p>';
   $('go').onclick=async()=>{say('시작');ui.innerHTML='<h2>준비 중… 처음엔 조금 걸려요</h2>';try{await init();menu();}catch(e){intro();ui.insertAdjacentHTML('beforeend','<p>카메라 허용과 인터넷 연결을 확인해 주세요</p>');}};
 }
 function menu(){
@@ -79,7 +86,7 @@ function shoot(who){
     g.strokeStyle='#ffd23f';g.lineWidth=6;g.beginPath();g.arc(240,170,100,0,7);g.stroke();
     if(left>0){if(left!=said&&left<4){said=left;say(''+left);$('n').textContent='얼굴을 동그라미에! '+left;}return requestAnimationFrame(tick);}
     const f=document.createElement('canvas');f.width=f.height=200;f.getContext('2d').drawImage(pv,140,70,200,200,0,0,200,200);
-    face[who]=f;confirmShot(who);
+    face[who]=f;ui.innerHTML='<h2>카메라 다시 켜는 중…</h2>';camera().catch(()=>{}).then(()=>confirmShot(who));
   };tick();
 }
 function confirmShot(who){
@@ -124,7 +131,7 @@ function rig(r,n,o){
 function read(now){
   const vw=v.videoWidth,vh=v.videoHeight,k=Math.min(960/vw,540/vh),w=vw*k,h=vh*k;
   const seen=[0,0];
-  for(const l of pose.detectForVideo(v,now).landmarks){
+  for(const l of detect().landmarks){
     const q=l.map(p=>({x:960-((960-w)/2+p.x*w),y:(540-h)/2+p.y*h,ok:(p.visibility??1)>.5}));
     const n=(q[11].x+q[12].x)/2<480?0:1,o=P[n];seen[n]=1;
     const sh=(q[11].y+q[12].y)/2,hip=(q[23].y+q[24].y)/2,T=Math.max(40,hip-sh);
