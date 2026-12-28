@@ -17,7 +17,7 @@ const v=document.createElement('video');v.muted=true;v.playsInline=true;
 const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 // 이름, 피부, 머리색, 옷색, 긴머리
 const CH=[['민준','#f2c29b','#222','#e63946',0],['서준','#e0a878','#5a3418','#1d8cf8',0],['도윤','#f6d0b1','#d98c1f','#2a9d55',0],['지호','#b97a50','#111','#f4a300',0],['하준','#f2c29b','#3457d5','#7b2cbf',0],
-['서연','#f6d0b1','#222','#ff4f9a',1],['지우','#f2c29b','#7a3e1d','#00b4a6',1],['하은','#e0a878','#111','#ff7b00',1],['수아','#f6d0b1','#e0a321','#8e5cf7',1],['아린','#b97a50','#c0264b','#43aa8b',1],['내 캐릭터','#f2c29b','#4a2c17','#ff595e',0]];
+['서연','#f6d0b1','#222','#ff4f9a',1],['지우','#f2c29b','#7a3e1d','#00b4a6',1],['하은','#e0a878','#111','#ff7b00',1],['수아','#f6d0b1','#e0a321','#8e5cf7',1],['아린','#b97a50','#c0264b','#43aa8b',1]];
 const GAMES=['🍎 과일 터치','⚽ 골키퍼','🥊 복싱','🤸 점프·스쿼트','🏃 달리기·허들','🕺 포즈 따라하기','🏊 수영 (팔 돌리기)','🛶 카누 경주','🎾 테니스','🏀 자유투','🏇 승마'];
 let game=0,pick=[0,5],pose,P=[],S,last=0;
 
@@ -69,7 +69,7 @@ async function init(){
   }
 }
 function intro(){
-  ui.innerHTML='<h1>🏟️ 신나는 운동회</h1><small>버전 11</small><br><button id="go" style="font-size:1.5rem;padding:20px 40px">카메라 켜고 시작</button><p>손을 들어 버튼 위에 3초 머물면 선택돼요</p>';
+  ui.innerHTML='<h1>🏟️ 신나는 운동회</h1><small>버전 13</small><br><button id="go" style="font-size:1.5rem;padding:20px 40px">카메라 켜고 시작</button><p>손을 들어 버튼 위에 3초 머물면 선택돼요</p>';
   $('go').onclick=async()=>{say('시작');ui.innerHTML='<h2>준비 중… 처음엔 조금 걸려요</h2>';try{await init();menu();}catch(e){intro();ui.insertAdjacentHTML('beforeend','<p>카메라 허용과 인터넷 연결을 확인해 주세요</p>');}};
 }
 function menu(){
@@ -77,27 +77,9 @@ function menu(){
   ui.innerHTML='<h1>🏟️ 신나는 운동회</h1><div class="g" style="grid-template-columns:repeat(4,1fr)">'+GAMES.map((n,i)=>`<button data-i="${i}" style="background:hsl(${i*52},70%,48%);font-size:1rem;padding:18px 6px;border:4px solid #fff">${n}</button>`).join('')+'</div>';
   ui.querySelectorAll('button').forEach(b=>b.onclick=()=>{game=+b.dataset.i;chars(0);});
 }
-function shoot(who){
-  ui.innerHTML='<h2 id="n">얼굴을 동그라미에 맞춰요</h2><canvas id="pv" width="480" height="360" style="width:60%;max-width:420px;border-radius:16px"></canvas>';
-  const pv=$('pv'),g=pv.getContext('2d'),begin=performance.now();let said=0;
-  const tick=()=>{
-    const W=v.videoWidth,H=v.videoHeight,k=Math.max(480/W,360/H),now=performance.now(),left=Math.ceil((4000-(now-begin))/1000);
-    g.save();g.translate(480,0);g.scale(-1,1);g.drawImage(v,(480-W*k)/2,(360-H*k)/2,W*k,H*k);g.restore();
-    g.strokeStyle='#ffd23f';g.lineWidth=6;g.beginPath();g.arc(240,170,100,0,7);g.stroke();
-    if(left>0){if(left!=said&&left<4){said=left;say(''+left);$('n').textContent='얼굴을 동그라미에! '+left;}return requestAnimationFrame(tick);}
-    const f=document.createElement('canvas');f.width=f.height=200;f.getContext('2d').drawImage(pv,140,70,200,200,0,0,200,200);
-    face[who]=f;ui.innerHTML='<h2>카메라 다시 켜는 중…</h2>';camera().catch(()=>{}).then(()=>confirmShot(who));
-  };tick();
-}
-function confirmShot(who){
-  ui.innerHTML='<h2>내 캐릭터</h2><canvas id="me" width="160" height="160"></canvas><p><button id="ok">이 캐릭터로 하기</button> <button id="re">다시 찍기</button> <button id="back">뒤로</button></p>';
-  const g=$('me').getContext('2d');g.fillStyle=CH[10][3];g.fillRect(40,120,80,40);head(g,10,80,75,55,face[who]);
-  $('ok').onclick=()=>choose(who,10);$('re').onclick=()=>shoot(who);$('back').onclick=()=>chars(who);
-}
 function choose(who,i){pick[who]=i;who?start():chars(1);}
 function chars(who){
-  ui.innerHTML=`<h2>${who+1}P 캐릭터 선택</h2><div class="g" style="grid-template-columns:repeat(5,1fr)">`+CH.slice(0,10).map((h,i)=>`<button data-i="${i}"><canvas class="a" width="80" height="80"></canvas>${h[0]}</button>`).join('')+'</div><p><button id="ph" style="background:#ff4f79;font-size:1.2rem">📸 '+(who+1)+'P 사진으로 내 캐릭터 만들기</button></p>';
-  $('ph').onclick=()=>shoot(who);
+  ui.innerHTML=`<h2>${who+1}P 캐릭터 선택</h2><div class="g" style="grid-template-columns:repeat(5,1fr)">`+CH.map((h,i)=>`<button data-i="${i}"><canvas class="a" width="80" height="80"></canvas>${h[0]}</button>`).join('')+'</div>';
   ui.querySelectorAll('.g button').forEach((b,i)=>{
     const g=b.firstChild.getContext('2d');g.fillStyle=CH[i][3];g.fillRect(15,60,50,20);head(g,i,40,36,25);
     b.onclick=()=>choose(who,i);
@@ -109,7 +91,7 @@ async function start(){
     await init();
   }catch(e){ui.innerHTML='<h2>시작 실패: 카메라 허용과 인터넷을 확인하세요</h2><button id="r">처음으로</button>';$('r').onclick=menu;return;}
   const now=performance.now();
-  S={score:[0,0],items:[],next:[now+6000,now+6000],begin:now+5000,end:now+(game==9?90000:50000),dist:[0,0],side:[0,0],hop:[0,0],target:[0,0],turn:0,pop:[],pt:[0,0],ball:{to:0,t:-1.5},shots:[0,0],shot:[null,null],zone:[]};
+  S={score:[0,0],items:[],next:[now+6000,now+6000],begin:now+5000,end:now+(game==9?90000:50000),dist:[0,0],side:[0,0],hop:[0,0],target:[0,0],turn:0,cnt:[0,0],pop:[],pt:[0,0],ball:{to:0,t:-1.5},shots:[0,0],shot:[null,null],zone:[]};
   if(RACE.includes(game))S.end=now+65000;
   if(game==8)S.end=Infinity;
   P=[{},{}];ui.hidden=true;last=now;requestAnimationFrame(loop);
@@ -153,7 +135,7 @@ function avatar(o,n){
   const bx=(q[11].x+q[12].x+q[23].x+q[24].x)/4,by=(q[11].y+q[23].y)/2;
   ball(bx,by,o.T*.42,o.T*.62,shirt);
   [[11,13],[12,14],[13,15],[14,16]].forEach(([a,b])=>limb(a,b,a<13?shirt:skin,w*.8));
-  head(x,i,q[0].x,q[0].y-o.T*.12,o.T*.52,i==10?face[n]:null);
+  head(x,i,q[0].x,q[0].y-o.T*.12,o.T*.52);
   o.hands.forEach(h=>h.ok&&circle(x,h.x,h.y,game==2?32:o.T*.17,game==2?'#e5383b':skin));
 }
 function bg(now){
@@ -183,14 +165,14 @@ function bg(now){
   }
   for(let i=0;i<20;i++){x.fillStyle=`hsl(${i*67},80%,58%)`;x.beginPath();x.moveTo(i*50,48);x.lineTo(i*50+30,48);x.lineTo(i*50+15,78);x.fill();}
 }
-const RACE=[4,6,7,10],GOAL={4:100,6:100,7:100,10:100},face=[null,null];
+const RACE=[4,6,7,10],GOAL={4:100,6:100,7:100,10:100};
 const say=t=>{if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';speechSynthesis.speak(u);};
 function ride(now){
   const L=(x1,y1,x2,y2,w,col)=>{x.lineCap='round';x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke();};
   const water=game==6||game==7,goal=GOAL[game];
   [0,1].forEach(n=>{
     const Y=250+n*190,d=S.dist[n],[name,skin,hair,shirt]=CH[pick[n]],sw=Math.sin(d*(game==4?1.2:.9)),X=90+Math.min(1,d/goal)*760;
-    const hd=(a,b,r)=>head(x,pick[n],a,b,r,pick[n]==10?face[n]:null);
+    const hd=(a,b,r)=>head(x,pick[n],a,b,r);
     x.fillStyle=water?'#2aa7dc':game==4?'#d9704a':'#d9a066';x.fillRect(0,Y+(water?-5:20),960,water?95:55);
     if(water)for(let i=0;i<=960;i+=40)ball(i,Y+88,9,9,(i/40)%2?'#f4f4f4':'#e5383b');
     else L(0,Y+73,960,Y+73,5,'#fff');
@@ -272,7 +254,7 @@ function play(now,dt){
           else{c.ext=Math.max(c.ext,h.y);if(c.ext-h.y>m){c.up=true;c.ext=h.y;}}});
       }else if(game==10){
         const y=(o.hands[0].y+o.hands[1].y)/2,d=(y-(o.hy??y))/o.T;o.hy=y;
-        if(d>.1&&now>(o.cool||0)){o.cool=now+250;moves=1;}
+        if(d>.1&&now>(o.cool||0)){o.cool=now+250;moves=1;S.pop[n]=['이랴!',now+300];}
       }else if(game==6){
         o.up=o.up||[];
         o.hands.forEach((h,j)=>{const sy=o.q[11+j].y;if(h.y<sy-o.T*.2)o.up[j]=1;else if(o.up[j]&&h.y>sy+o.T*.2){o.up[j]=0;moves++;}});
@@ -284,7 +266,8 @@ function play(now,dt){
           if(o.jump){S.hop[n]=next;moves=1;}
         }else if(k.ok&&l.ok&&side&&side!=S.side[n]){S.side[n]=side;moves=1;}
       }
-      S.dist[n]=Math.min(100,S.dist[n]+moves);S.score[n]=S.dist[n];
+      S.cnt[n]+=moves;
+      S.dist[n]=Math.min(100,S.cnt[n]*4/5);S.score[n]=S.dist[n];
       text(S.dist[n]+'m / 100m',mid,70,30);
       if(S.dist[n]>=100)S.end=now;
       return;
